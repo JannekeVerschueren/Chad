@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sims Household Event Roller</title>
+  <style>
+    :root {
+      --bg: #f7f8fc;
+      --panel: #ffffff;
+      --text: #1f2a44;
+      --muted: #66708a;
+      --border: #dbe1ef;
+      --accent: #4a7bff;
+      --accent-dark: #355fd1;
+      --danger: #cc3a4b;
+      --danger-dark: #a92d3c;
+      --success-bg: #edf7ff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 1.5rem auto;
+      padding: 0 1rem 2rem;
+    }
+
+    h1 {
+      margin-bottom: 0.4rem;
+      font-size: 1.9rem;
+    }
+
+    .subtext {
+      color: var(--muted);
+      margin-bottom: 1.2rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+
+    @media (min-width: 860px) {
+      .grid {
+        grid-template-columns: 360px 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      box-shadow: 0 1px 3px rgba(14, 26, 52, 0.06);
+    }
+
+    h2 {
+      margin: 0 0 0.7rem;
+      font-size: 1.15rem;
+    }
+
+    .row {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.7rem;
+      font-size: 0.95rem;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 0.56rem 0.8rem;
+      font-size: 0.92rem;
+      cursor: pointer;
+      color: #fff;
+      background: var(--accent);
+      transition: background 0.15s ease;
+    }
+
+    button:hover { background: var(--accent-dark); }
+
+    button.secondary {
+      background: #7f8aac;
+    }
+
+    button.secondary:hover {
+      background: #687396;
+    }
+
+    button.danger {
+      background: var(--danger);
+    }
+
+    button.danger:hover {
+      background: var(--danger-dark);
+    }
+
+    .target-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: 260px;
+      overflow: auto;
+    }
+
+    .target-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.6rem;
+      background: #fcfdff;
+      font-size: 0.93rem;
+    }
+
+    .target-item button {
+      padding: 0.28rem 0.5rem;
+      font-size: 0.8rem;
+    }
+
+    .roll-box {
+      background: var(--success-bg);
+      border: 1px solid #c9e6ff;
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin-bottom: 0.8rem;
+      min-height: 124px;
+    }
+
+    .roll-line { margin: 0.4rem 0; }
+
+    .history {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      max-height: 420px;
+      overflow: auto;
+    }
+
+    .history-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+      background: #fff;
+      font-size: 0.9rem;
+    }
+
+    .meta {
+      margin-top: 0.45rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      border-radius: 999px;
+      padding: 0.17rem 0.48rem;
+      border: 1px solid transparent;
+      font-size: 0.75rem;
+    }
+
+    .light { background: #ecfff4; border-color: #bceccc; color: #22724c; }
+    .medium { background: #fff9ea; border-color: #f1d69a; color: #845f0a; }
+    .major { background: #fff0f2; border-color: #f2b7c1; color: #8a2a38; }
+
+    .small-note {
+      color: var(--muted);
+      font-size: 0.84rem;
+      margin-top: 0.55rem;
+    }
+
+    .button-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.65rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Sims Household Event Roller</h1>
+    <div class="subtext">Add household members, then roll a random target + timeframe + life event.</div>
+
+    <div class="grid">
+      <section class="panel">
+        <h2>Targets</h2>
+        <div class="row">
+          <input id="targetInput" type="text" placeholder="Add a Sim name..." />
+          <button id="addTargetBtn">Add</button>
+        </div>
+        <ul id="targetList" class="target-list"></ul>
+        <div class="button-group">
+          <button id="resetTargetsBtn" class="secondary" type="button">Reset sample targets</button>
+        </div>
+        <div class="small-note">Only names in this list can be selected during a roll.</div>
+      </section>
+
+      <section class="panel">
+        <h2>Event Roller</h2>
+        <div class="roll-box" id="resultBox">
+          <p class="roll-line"><strong>Target:</strong> —</p>
+          <p class="roll-line"><strong>Timeframe:</strong> —</p>
+          <p class="roll-line"><strong>Event:</strong> —</p>
+        </div>
+
+        <div class="button-group">
+          <button id="rollBtn" type="button">Roll Event</button>
+          <button id="clearHistoryBtn" class="danger" type="button">Clear history</button>
+        </div>
+
+        <h2 style="margin-top: 1rem;">Roll History (newest first)</h2>
+        <ul id="historyList" class="history"></ul>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // Easy-to-edit built-in event table.
+    // weight: higher = more common, lower = rarer.
+    // severity: only for visual labels (light / medium / major).
+    const EVENT_POOL = [
+      // Social / relationship events
+      { text: "Meet a random townie and become best friends.", weight: 10, severity: "light" },
+      { text: "Meet someone new and decide to dislike them instantly.", weight: 8, severity: "medium" },
+      { text: "Become romantically interested in the next sim you meet.", weight: 7, severity: "medium" },
+      { text: "Decide your current relationship isn’t working anymore.", weight: 4, severity: "major" },
+      { text: "Start a secret affair.", weight: 2, severity: "major" },
+      { text: "Decide you want a child immediately.", weight: 4, severity: "major" },
+      { text: "Decide you never want children.", weight: 5, severity: "medium" },
+      { text: "Start a rivalry with a coworker.", weight: 6, severity: "medium" },
+      { text: "Decide to apologize to an old enemy.", weight: 7, severity: "medium" },
+      { text: "Become obsessed with impressing someone.", weight: 7, severity: "medium" },
+      { text: "Decide to move in with a friend.", weight: 4, severity: "major" },
+      { text: "Decide to break up with your partner tonight.", weight: 3, severity: "major" },
+      { text: "Decide to propose within 3 days.", weight: 2, severity: "major" },
+      { text: "Become jealous of a friend's success.", weight: 6, severity: "medium" },
+      { text: "Try to steal someone’s partner.", weight: 2, severity: "major" },
+      { text: "Decide you need more friends.", weight: 10, severity: "light" },
+      { text: "Cut off contact with one friend.", weight: 5, severity: "medium" },
+      { text: "Become a mentor for someone younger.", weight: 8, severity: "light" },
+      { text: "Decide to reconnect with a family member.", weight: 8, severity: "light" },
+      { text: "Decide you hate your neighbor.", weight: 5, severity: "medium" },
+
+      // Personality / lifestyle changes
+      { text: "Become obsessed with fitness.", weight: 8, severity: "light" },
+      { text: "Decide to stop working out completely.", weight: 6, severity: "medium" },
+      { text: "Start a new hobby.", weight: 11, severity: "light" },
+      { text: "Abandon your current hobby forever.", weight: 6, severity: "medium" },
+      { text: "Become obsessed with money.", weight: 6, severity: "medium" },
+      { text: "Decide to live more simply.", weight: 8, severity: "light" },
+      { text: "Become paranoid about strangers.", weight: 4, severity: "major" },
+      { text: "Decide to become overly friendly to everyone.", weight: 8, severity: "light" },
+      { text: "Become a party animal for a week.", weight: 7, severity: "medium" },
+      { text: "Become a loner for a week.", weight: 7, severity: "medium" },
+      { text: "Become obsessed with cleanliness.", weight: 7, severity: "medium" },
+      { text: "Stop cleaning entirely.", weight: 5, severity: "medium" },
+      { text: "Decide to reinvent your style.", weight: 9, severity: "light" },
+      { text: "Decide to change your hairstyle.", weight: 9, severity: "light" },
+      { text: "Become obsessed with reading.", weight: 8, severity: "light" },
+      { text: "Become obsessed with music.", weight: 8, severity: "light" },
+
+      // Career / ambition events
+      { text: "Decide to work harder than ever.", weight: 8, severity: "light" },
+      { text: "Decide you hate your job.", weight: 6, severity: "medium" },
+      { text: "Want to quit your career path.", weight: 4, severity: "major" },
+      { text: "Decide to switch careers.", weight: 3, severity: "major" },
+      { text: "Become obsessed with promotion.", weight: 6, severity: "medium" },
+      { text: "Try to sabotage a coworker.", weight: 3, severity: "major" },
+      { text: "Become friends with your boss.", weight: 7, severity: "medium" },
+      { text: "Decide to start a side hustle.", weight: 7, severity: "medium" },
+      { text: "Decide to write a book.", weight: 6, severity: "medium" },
+      { text: "Decide to learn a new skill.", weight: 10, severity: "light" },
+      { text: "Decide to teach someone your skill.", weight: 7, severity: "medium" },
+      { text: "Become obsessed with fame.", weight: 4, severity: "major" },
+      { text: "Decide to avoid work for a week.", weight: 5, severity: "medium" },
+
+      // Drama events
+      { text: "Someone spreads a rumor about you.", weight: 5, severity: "medium" },
+      { text: "You accidentally insult someone important.", weight: 5, severity: "medium" },
+      { text: "You discover a secret about someone.", weight: 6, severity: "medium" },
+      { text: "You lose something very valuable.", weight: 3, severity: "major" },
+      { text: "Someone confesses love unexpectedly.", weight: 6, severity: "medium" },
+      { text: "Your partner becomes suspicious of you.", weight: 4, severity: "major" },
+      { text: "A friend betrays your trust.", weight: 4, severity: "major" },
+      { text: "You accidentally start a fight.", weight: 5, severity: "medium" },
+      { text: "Someone challenges you to a competition.", weight: 6, severity: "medium" },
+      { text: "You feel the urge to confront someone.", weight: 6, severity: "medium" },
+
+      // Chaos / unpredictable events
+      { text: "Decide to move houses.", weight: 2, severity: "major" },
+      { text: "Decide to travel somewhere.", weight: 4, severity: "major" },
+      { text: "Adopt a pet suddenly.", weight: 4, severity: "major" },
+      { text: "Give away something valuable.", weight: 4, severity: "major" },
+      { text: "Decide to throw a party tonight.", weight: 7, severity: "medium" },
+      { text: "Decide to skip work tomorrow.", weight: 6, severity: "medium" },
+      { text: "Become obsessed with collecting something.", weight: 7, severity: "medium" },
+      { text: "Lose interest in everything for a few days.", weight: 5, severity: "medium" },
+      { text: "Suddenly want to help everyone.", weight: 8, severity: "light" },
+      { text: "Decide to become mischievous.", weight: 6, severity: "medium" },
+      { text: "Decide to cause chaos at a public lot.", weight: 3, severity: "major" },
+
+      // Romance / spicy drama events
+      { text: "Fall in love with a friend.", weight: 6, severity: "medium" },
+      { text: "Fall in love with someone inappropriate.", weight: 3, severity: "major" },
+      { text: "Become attracted to someone older.", weight: 6, severity: "medium" },
+      { text: "Become attracted to someone younger.", weight: 6, severity: "medium" },
+      { text: "Decide to date multiple sims.", weight: 3, severity: "major" },
+      { text: "Decide to become loyal and committed.", weight: 7, severity: "medium" },
+      { text: "Become obsessed with flirting.", weight: 7, severity: "medium" },
+      { text: "Decide to seduce someone difficult.", weight: 3, severity: "major" },
+      { text: "Try to rekindle an old romance.", weight: 5, severity: "medium" },
+      { text: "Decide to marry quickly.", weight: 2, severity: "major" },
+
+      // Story-generator style events
+      { text: "Wants to change their life completely.", weight: 3, severity: "major" },
+      { text: "Wants to prove something to someone.", weight: 6, severity: "medium" },
+      { text: "Wants to become famous in town.", weight: 4, severity: "major" },
+      { text: "Wants to be feared.", weight: 3, severity: "major" },
+      { text: "Wants to be admired.", weight: 6, severity: "medium" },
+      { text: "Wants to make a big mistake.", weight: 2, severity: "major" },
+      { text: "Wants to start a feud.", weight: 4, severity: "major" },
+      { text: "Wants to protect someone.", weight: 7, severity: "medium" },
+      { text: "Wants to escape responsibility.", weight: 5, severity: "medium" },
+      { text: "Wants to be remembered.", weight: 5, severity: "medium" }
+    ];
+
+    const defaultTargets = ["Ava", "Noah", "Mia", "Leo"];
+
+    const targetInput = document.getElementById("targetInput");
+    const addTargetBtn = document.getElementById("addTargetBtn");
+    const targetListEl = document.getElementById("targetList");
+    const rollBtn = document.getElementById("rollBtn");
+    const resultBox = document.getElementById("resultBox");
+    const historyListEl = document.getElementById("historyList");
+    const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+    const resetTargetsBtn = document.getElementById("resetTargetsBtn");
+
+    let targets = [...defaultTargets];
+    const rollHistory = [];
+
+    function renderTargets() {
+      targetListEl.innerHTML = "";
+      if (!targets.length) {
+        const empty = document.createElement("li");
+        empty.className = "target-item";
+        empty.textContent = "No targets yet. Add at least one Sim.";
+        targetListEl.appendChild(empty);
+        return;
+      }
+
+      targets.forEach((name, index) => {
+        const li = document.createElement("li");
+        li.className = "target-item";
+        const span = document.createElement("span");
+        span.textContent = name;
+
+        const removeBtn = document.createElement("button");
+        removeBtn.className = "danger";
+        removeBtn.textContent = "Remove";
+        removeBtn.addEventListener("click", () => {
+          targets.splice(index, 1);
+          renderTargets();
+        });
+
+        li.append(span, removeBtn);
+        targetListEl.appendChild(li);
+      });
+    }
+
+    function addTarget() {
+      const value = targetInput.value.trim();
+      if (!value) return;
+
+      const exists = targets.some((name) => name.toLowerCase() === value.toLowerCase());
+      if (!exists) {
+        targets.push(value);
+        renderTargets();
+      }
+      targetInput.value = "";
+      targetInput.focus();
+    }
+
+    function randomFrom(array) {
+      return array[Math.floor(Math.random() * array.length)];
+    }
+
+    function getTimeframe() {
+      // Range is inclusive: 0..7 days (today through in 7 days).
+      const days = Math.floor(Math.random() * 8);
+      if (days === 0) return "today";
+      if (days === 1) return "tomorrow";
+      return `in ${days} days`;
+    }
+
+    function getDebuffMultiplier(eventText) {
+      // Recency debuff over a 10-roll recovery window using roll history.
+      // If the event appeared N rolls ago:
+      //   N = 1  => 100% debuff => multiplier 0.0 (blocked)
+      //   N = 2  => 90% debuff  => multiplier 0.1
+      //   ...
+      //   N = 11 => 10% debuff  => multiplier 0.9
+      //   N >=12 => no debuff   => multiplier 1.0
+      let rollsAgo = 0;
+      for (let i = rollHistory.length - 1; i >= 0; i--) {
+        rollsAgo += 1;
+        if (rollHistory[i].eventText === eventText) {
+          if (rollsAgo <= 11) {
+            return Math.max(0, (rollsAgo - 1) / 10);
+          }
+          return 1;
+        }
+      }
+      return 1;
+    }
+
+    function pickEventWeighted() {
+      // Weighted random selection:
+      // finalWeight = baseWeight * recencyMultiplier
+      // This combines rarity (base weights) with anti-repeat behavior.
+      const weightedEvents = EVENT_POOL.map((event) => {
+        const multiplier = getDebuffMultiplier(event.text);
+        return {
+          ...event,
+          finalWeight: event.weight * multiplier
+        };
+      });
+
+      const totalWeight = weightedEvents.reduce((sum, event) => sum + event.finalWeight, 0);
+      if (totalWeight <= 0) {
+        // Safety fallback: if everything somehow goes to 0, ignore debuffs once.
+        return randomFrom(EVENT_POOL);
+      }
+
+      let roll = Math.random() * totalWeight;
+      for (const event of weightedEvents) {
+        roll -= event.finalWeight;
+        if (roll <= 0) return event;
+      }
+      return weightedEvents[weightedEvents.length - 1];
+    }
+
+    function renderHistory() {
+      historyListEl.innerHTML = "";
+      if (!rollHistory.length) {
+        const li = document.createElement("li");
+        li.className = "history-item";
+        li.textContent = "No rolls yet.";
+        historyListEl.appendChild(li);
+        return;
+      }
+
+      [...rollHistory].reverse().forEach((entry, idx) => {
+        const li = document.createElement("li");
+        li.className = "history-item";
+
+        li.innerHTML = `
+          <div><strong>Target:</strong> ${entry.target}</div>
+          <div><strong>Timeframe:</strong> ${entry.timeframe}</div>
+          <div><strong>Event:</strong> ${entry.eventText}</div>
+          <div class="meta">
+            <span>Roll #${rollHistory.length - idx}</span>
+            <span class="pill ${entry.severity}">${entry.severity}</span>
+            <span>Base weight: ${entry.baseWeight}</span>
+          </div>
+        `;
+
+        historyListEl.appendChild(li);
+      });
+    }
+
+    function doRoll() {
+      if (!targets.length) {
+        alert("Please add at least one target before rolling.");
+        return;
+      }
+
+      const target = randomFrom(targets);
+      const timeframe = getTimeframe();
+      const event = pickEventWeighted();
+
+      const result = {
+        target,
+        timeframe,
+        eventText: event.text,
+        severity: event.severity,
+        baseWeight: event.weight
+      };
+
+      rollHistory.push(result);
+
+      resultBox.innerHTML = `
+        <p class="roll-line"><strong>Target:</strong> ${result.target}</p>
+        <p class="roll-line"><strong>Timeframe:</strong> ${result.timeframe}</p>
+        <p class="roll-line"><strong>Event:</strong> ${result.eventText}</p>
+      `;
+
+      renderHistory();
+    }
+
+    addTargetBtn.addEventListener("click", addTarget);
+    targetInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") addTarget();
+    });
+
+    rollBtn.addEventListener("click", doRoll);
+
+    clearHistoryBtn.addEventListener("click", () => {
+      rollHistory.length = 0;
+      renderHistory();
+      resultBox.innerHTML = `
+        <p class="roll-line"><strong>Target:</strong> —</p>
+        <p class="roll-line"><strong>Timeframe:</strong> —</p>
+        <p class="roll-line"><strong>Event:</strong> —</p>
+      `;
+    });
+
+    resetTargetsBtn.addEventListener("click", () => {
+      targets = [...defaultTargets];
+      renderTargets();
+    });
+
+    renderTargets();
+    renderHistory();
+  </script>
+</body>
+</html>
