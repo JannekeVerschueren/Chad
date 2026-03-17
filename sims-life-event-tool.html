@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sims 3 Story Event Engine</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; background:#f5f5f7; color:#222; }
+    h1, h2, h3 { margin: 0 0 10px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; }
+    .panel { background:#fff; border:1px solid #ddd; border-radius:8px; padding:12px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+    input, select, button, textarea { font:inherit; padding:6px; border:1px solid #bbb; border-radius:6px; }
+    textarea { width:100%; min-height:58px; }
+    button { cursor:pointer; background:#2f64d6; color:#fff; border:none; }
+    button.alt { background:#666; }
+    button.warn { background:#b33; }
+    ul { padding-left:18px; margin:6px 0; }
+    .tiny { font-size:12px; color:#666; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .split { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  </style>
+</head>
+<body>
+  <h1>Sims 3 Story Event Engine</h1>
+  <p class="tiny">Weight guide: 9–12 = light/common, 5–8 = medium, 1–4 = heavy/rare. Chaos slider increases dramatic/heavy event odds.</p>
+
+  <div class="panel" style="margin-bottom:12px;">
+    <div class="row">
+      <button id="generateBtn">Generate Event</button>
+      <button id="advanceBtn" class="alt">Advance Time (1 day)</button>
+      <label>Chaos: <input id="chaosSlider" type="range" min="0" max="2" step="1" value="1" /></label>
+      <span id="chaosLabel" class="mono">Neutral</span>
+      <strong>Current Day: <span id="dayLabel">0</span></strong>
+    </div>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Sims List</h2>
+      <div class="row">
+        <input id="simNameInput" type="text" placeholder="Sim name" />
+        <input id="simTagsInput" type="text" placeholder="tags: mean,friendly,lazy" />
+        <button id="addSimBtn">Add Sim</button>
+      </div>
+      <ul id="simsList"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Relationships</h2>
+      <div class="row">
+        <select id="relSimA"></select>
+        <select id="relSimB"></select>
+        <input id="relValue" type="number" min="-100" max="100" value="0" />
+        <button id="setRelBtn">Set Relationship</button>
+      </div>
+      <ul id="relationshipsList"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Upcoming Events</h2>
+      <ul id="plannedList"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>History Log</h2>
+      <ul id="historyList"></ul>
+    </section>
+  </div>
+
+  <section class="panel" style="margin-top:12px;">
+    <h2>Custom Event Creator</h2>
+    <div class="split">
+      <div>
+        <div class="row"><input id="ceName" type="text" placeholder="Event name" style="width:100%" /></div>
+        <div class="row">
+          <input id="ceWeight" type="number" min="1" max="20" value="6" />
+          <select id="ceSeverity"><option>light</option><option selected>medium</option><option>heavy</option></select>
+          <select id="ceType"><option value="single">single</option><option value="duo">duo</option><option value="household">household</option></select>
+          <select id="ceTone"><option value="neutral">neutral</option><option value="positive">positive</option><option value="negative">negative</option></select>
+        </div>
+        <div class="row">
+          <input id="ceRelMin" type="number" placeholder="rel min optional" />
+          <input id="ceRelMax" type="number" placeholder="rel max optional" />
+        </div>
+        <div class="row">
+          <input id="ceReqTags" type="text" placeholder="required tags (comma)" style="width:100%" />
+        </div>
+        <div class="row">
+          <input id="cePrefTags" type="text" placeholder="preferred tags (comma)" style="width:100%" />
+        </div>
+      </div>
+      <div>
+        <div class="row"><input id="ceRelDelta" type="number" placeholder="relationship delta (duo)" /></div>
+        <div class="row"><input id="ceStatusA" type="text" placeholder="status tag for Sim A" style="width:100%" /></div>
+        <div class="row"><input id="ceStatusB" type="text" placeholder="status tag for Sim B" style="width:100%" /></div>
+        <div class="row"><input id="ceNext" type="text" placeholder="next events: id:chance:delayMax,..." style="width:100%" /></div>
+        <button id="addCustomEventBtn">Add Custom Event</button>
+        <p class="tiny">next format example: <span class="mono">become-friends:0.5:3,fall-in-love:0.2:5</span></p>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const state = {
+      day: 0,
+      sims: [],
+      relationships: {},
+      statusTags: {},
+      history: [],
+      plannedEvents: [],
+      recency: [],
+      chaosMode: 1,
+      events: []
+    };
+
+    const seededEvents = [
+      { id:'meet-new', name:'Meet someone new', weight:10, severity:'light', tone:'neutral', type:'duo', consequences:{relationshipDelta:5}, nextEvents:[{eventId:'become-friends', chance:0.5, delayMax:3}] },
+      { id:'become-friends', name:'Become friends', weight:9, severity:'light', tone:'positive', type:'duo', requires:{relMin:0}, consequences:{relationshipDelta:15, statusA:'friends', statusB:'friends'}, nextEvents:[{eventId:'fall-in-love', chance:0.3, delayMax:4}] },
+      { id:'fight', name:'Start a fight', weight:6, severity:'medium', tone:'negative', type:'duo', requires:{relMax:-20}, prefersTags:['mean'], consequences:{relationshipDelta:-20, statusA:'enemies', statusB:'enemies'} },
+      { id:'confess-love', name:'Confess love', weight:5, severity:'medium', tone:'positive', type:'duo', requires:{relMin:40}, consequences:{relationshipDelta:10, statusA:'in love', statusB:'in love'} },
+      { id:'learn-skill', name:'Learn a new skill', weight:10, severity:'light', tone:'positive', type:'single', prefersTags:['ambitious'], consequences:{} },
+      { id:'skip-work', name:'Skip work tomorrow', weight:6, severity:'medium', tone:'negative', type:'single', prefersTags:['lazy'], consequences:{} },
+      { id:'promoted', name:'Work harder than ever', weight:7, severity:'medium', tone:'positive', type:'single', prefersTags:['ambitious'], consequences:{} },
+      { id:'throw-party', name:'Throw a party', weight:7, severity:'medium', tone:'neutral', type:'household', consequences:{} },
+      { id:'fall-in-love', name:'Fall in love', weight:3, severity:'heavy', tone:'positive', type:'duo', requires:{relMin:30}, consequences:{relationshipDelta:20, statusA:'in love', statusB:'in love'} },
+      { id:'betrayal', name:'A friend betrays your trust', weight:3, severity:'heavy', tone:'negative', type:'duo', requires:{relMin:15}, consequences:{relationshipDelta:-25, statusA:'hurt', statusB:'guilty'} }
+    ];
+
+    state.events = [...seededEvents];
+
+    const $ = (id) => document.getElementById(id);
+
+    function relationshipKey(a, b) { return [a, b].sort().join('|'); }
+    function getRel(a, b) { return state.relationships[relationshipKey(a, b)] ?? 0; }
+    function setRel(a, b, val) {
+      if (a === b) return;
+      state.relationships[relationshipKey(a, b)] = Math.max(-100, Math.min(100, val));
+    }
+
+    function addStatus(simId, tag) {
+      if (!tag) return;
+      if (!state.statusTags[simId]) state.statusTags[simId] = new Set();
+      state.statusTags[simId].add(tag);
+    }
+
+    function parseTags(raw) {
+      return raw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    }
+
+    function createSim(name, tags = []) {
+      return { id: `sim-${Date.now()}-${Math.random().toString(16).slice(2)}`, name, tags };
+    }
+
+    function addSim(name, tagsRaw) {
+      const clean = name.trim();
+      if (!clean) return;
+      if (state.sims.some(s => s.name.toLowerCase() === clean.toLowerCase())) return;
+      state.sims.push(createSim(clean, parseTags(tagsRaw || '')));
+      renderAll();
+    }
+
+    function removeSim(simId) {
+      state.sims = state.sims.filter(s => s.id !== simId);
+      state.plannedEvents = state.plannedEvents.filter(p => p.simA !== simId && p.simB !== simId);
+      Object.keys(state.relationships).forEach(key => {
+        if (key.includes(simId)) delete state.relationships[key];
+      });
+      renderAll();
+    }
+
+    function recencyMultiplier(eventId) {
+      let rollsAgo = 0;
+      for (let i = state.recency.length - 1; i >= 0; i--) {
+        rollsAgo += 1;
+        if (state.recency[i] === eventId) {
+          if (rollsAgo <= 11) return Math.max(0, (rollsAgo - 1) / 10);
+          return 1;
+        }
+      }
+      return 1;
+    }
+
+    function chaosModifier(event) {
+      const mode = state.chaosMode; // 0 calm, 1 neutral, 2 chaos
+      if (mode === 1) return 1;
+      const heavy = event.severity === 'heavy';
+      const negative = event.tone === 'negative';
+      if (mode === 0) {
+        if (heavy || negative) return 0.6;
+        return 1.2;
+      }
+      if (heavy || negative) return 1.7;
+      return 0.85;
+    }
+
+    function simHasRequiredTags(sim, required = []) {
+      return required.every(tag => sim.tags.includes(tag));
+    }
+
+    function traitPreferenceBoost(event, simA, simB = null) {
+      if (!event.prefersTags || !event.prefersTags.length) return 1;
+      const tags = new Set([...(simA?.tags || []), ...(simB?.tags || [])]);
+      let hits = 0;
+      event.prefersTags.forEach(t => { if (tags.has(t)) hits += 1; });
+      return 1 + hits * 0.25;
+    }
+
+    function validateByRelationship(event, simA, simB) {
+      if (event.type !== 'duo') return true;
+      if (!simA || !simB) return false;
+      const rel = getRel(simA.id, simB.id);
+      if (event.requires?.relMin != null && rel < event.requires.relMin) return false;
+      if (event.requires?.relMax != null && rel > event.requires.relMax) return false;
+      return true;
+    }
+
+    function expandCandidates(event) {
+      const candidates = [];
+      if (event.type === 'household') {
+        candidates.push({ event, simA: null, simB: null });
+      } else if (event.type === 'single') {
+        state.sims.forEach(sim => {
+          const required = event.requires?.requiredTags || [];
+          if (simHasRequiredTags(sim, required)) candidates.push({ event, simA: sim, simB: null });
+        });
+      } else if (event.type === 'duo') {
+        for (let i = 0; i < state.sims.length; i++) {
+          for (let j = i + 1; j < state.sims.length; j++) {
+            const a = state.sims[i];
+            const b = state.sims[j];
+            const required = event.requires?.requiredTags || [];
+            const aOk = simHasRequiredTags(a, required);
+            const bOk = simHasRequiredTags(b, required);
+            if (!aOk && !bOk) continue;
+            if (!validateByRelationship(event, a, b)) continue;
+            candidates.push({ event, simA: a, simB: b });
+          }
+        }
+      }
+      return candidates;
+    }
+
+    function weightedPick(candidates) {
+      const valid = candidates
+        .map(c => {
+          const base = c.event.weight;
+          const rec = recencyMultiplier(c.event.id);
+          const trait = traitPreferenceBoost(c.event, c.simA, c.simB);
+          const chaos = chaosModifier(c.event);
+          const finalWeight = base * rec * trait * chaos;
+          return { ...c, finalWeight };
+        })
+        .filter(c => c.finalWeight > 0);
+
+      if (!valid.length) return null;
+      const total = valid.reduce((s, x) => s + x.finalWeight, 0);
+      let roll = Math.random() * total;
+      for (const c of valid) {
+        roll -= c.finalWeight;
+        if (roll <= 0) return c;
+      }
+      return valid[valid.length - 1];
+    }
+
+    function randomDelay(max = 7) {
+      return Math.floor(Math.random() * (max + 1));
+    }
+
+    function queueEvent(eventId, simA, simB, delayDays, source = 'planned') {
+      const event = state.events.find(e => e.id === eventId);
+      if (!event) return;
+      state.plannedEvents.push({
+        id: `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        eventId,
+        simA,
+        simB,
+        dueDay: state.day + delayDays,
+        source
+      });
+    }
+
+    function applyConsequences(event, simA, simB) {
+      const fx = event.consequences || {};
+      if (simA && simB && Number.isFinite(fx.relationshipDelta)) {
+        setRel(simA, simB, getRel(simA, simB) + fx.relationshipDelta);
+      }
+      if (simA && fx.statusA) addStatus(simA, fx.statusA);
+      if (simB && fx.statusB) addStatus(simB, fx.statusB);
+    }
+
+    function historyText(entry) {
+      const event = state.events.find(e => e.id === entry.eventId);
+      const a = state.sims.find(s => s.id === entry.simA)?.name;
+      const b = state.sims.find(s => s.id === entry.simB)?.name;
+      if (a && b) return `Day ${entry.day}: ${a} + ${b} did "${event?.name || entry.eventId}"`;
+      if (a) return `Day ${entry.day}: ${a} did "${event?.name || entry.eventId}"`;
+      return `Day ${entry.day}: Household did "${event?.name || entry.eventId}"`;
+    }
+
+    function triggerPlanned(planned) {
+      const event = state.events.find(e => e.id === planned.eventId);
+      if (!event) return;
+      state.recency.push(event.id);
+      state.history.push({ day: state.day, eventId: event.id, simA: planned.simA, simB: planned.simB });
+      applyConsequences(event, planned.simA, planned.simB);
+
+      (event.nextEvents || []).forEach(n => {
+        if (Math.random() <= n.chance) {
+          const d = randomDelay(n.delayMax ?? 4);
+          queueEvent(n.eventId, planned.simA, planned.simB, d, `chain:${event.id}`);
+        }
+      });
+    }
+
+    function processDueEvents() {
+      const due = state.plannedEvents.filter(p => p.dueDay <= state.day);
+      state.plannedEvents = state.plannedEvents.filter(p => p.dueDay > state.day);
+      due.forEach(triggerPlanned);
+    }
+
+    function generateEvent() {
+      if (!state.sims.length) {
+        alert('Add at least one Sim first.');
+        return;
+      }
+
+      // retry logic when constraints eliminate most options
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const candidates = state.events.flatMap(expandCandidates);
+        const choice = weightedPick(candidates);
+        if (!choice) continue;
+
+        const delay = randomDelay(7);
+        queueEvent(choice.event.id, choice.simA?.id || null, choice.simB?.id || null, delay, 'generated');
+        processDueEvents();
+        renderAll();
+        return;
+      }
+
+      alert('No valid events available with current Sims/relationships/constraints.');
+    }
+
+    function advanceDay() {
+      state.day += 1;
+      processDueEvents();
+      renderAll();
+    }
+
+    function addCustomEvent() {
+      const name = $('ceName').value.trim();
+      if (!name) return;
+      const id = `custom-${Date.now()}`;
+      const weight = Math.max(1, Number($('ceWeight').value || 1));
+      const severity = $('ceSeverity').value;
+      const type = $('ceType').value;
+      const tone = $('ceTone').value;
+      const relMinVal = $('ceRelMin').value.trim();
+      const relMaxVal = $('ceRelMax').value.trim();
+      const reqTags = parseTags($('ceReqTags').value);
+      const prefTags = parseTags($('cePrefTags').value);
+      const relDeltaVal = $('ceRelDelta').value.trim();
+      const statusA = $('ceStatusA').value.trim();
+      const statusB = $('ceStatusB').value.trim();
+
+      const nextEvents = $('ceNext').value.trim()
+        ? $('ceNext').value.split(',').map(part => {
+            const [eventId, chance, delayMax] = part.trim().split(':');
+            return { eventId, chance: Number(chance || 0), delayMax: Number(delayMax || 4) };
+          }).filter(x => x.eventId)
+        : [];
+
+      const event = {
+        id, name, weight, severity, tone, type,
+        requires: {
+          relMin: relMinVal === '' ? undefined : Number(relMinVal),
+          relMax: relMaxVal === '' ? undefined : Number(relMaxVal),
+          requiredTags: reqTags
+        },
+        prefersTags: prefTags,
+        consequences: {
+          relationshipDelta: relDeltaVal === '' ? undefined : Number(relDeltaVal),
+          statusA: statusA || undefined,
+          statusB: statusB || undefined
+        },
+        nextEvents
+      };
+
+      state.events.push(event);
+      ['ceName','ceReqTags','cePrefTags','ceRelMin','ceRelMax','ceRelDelta','ceStatusA','ceStatusB','ceNext'].forEach(id => $(id).value='');
+      $('ceWeight').value = 6;
+      $('ceSeverity').value = 'medium';
+      $('ceType').value = 'single';
+      $('ceTone').value = 'neutral';
+      renderAll();
+    }
+
+    function renderSims() {
+      $('simsList').innerHTML = '';
+      state.sims.forEach(sim => {
+        const li = document.createElement('li');
+        const status = [...(state.statusTags[sim.id] || [])].join(', ');
+        li.innerHTML = `<strong>${sim.name}</strong> <span class="tiny">tags: ${sim.tags.join(', ') || 'none'}${status ? ` | status: ${status}` : ''}</span> `;
+        const btn = document.createElement('button');
+        btn.textContent = 'Remove';
+        btn.className = 'warn';
+        btn.onclick = () => removeSim(sim.id);
+        li.appendChild(btn);
+        $('simsList').appendChild(li);
+      });
+    }
+
+    function renderRelationshipControls() {
+      const a = $('relSimA');
+      const b = $('relSimB');
+      [a, b].forEach(sel => {
+        sel.innerHTML = '';
+        state.sims.forEach(sim => {
+          const opt = document.createElement('option');
+          opt.value = sim.id;
+          opt.textContent = sim.name;
+          sel.appendChild(opt);
+        });
+      });
+    }
+
+    function renderRelationshipsList() {
+      $('relationshipsList').innerHTML = '';
+      const sims = state.sims;
+      for (let i = 0; i < sims.length; i++) {
+        for (let j = i + 1; j < sims.length; j++) {
+          const rel = getRel(sims[i].id, sims[j].id);
+          const li = document.createElement('li');
+          li.textContent = `${sims[i].name} ↔ ${sims[j].name}: ${rel}`;
+          $('relationshipsList').appendChild(li);
+        }
+      }
+    }
+
+    function renderPlanned() {
+      $('plannedList').innerHTML = '';
+      state.plannedEvents
+        .slice()
+        .sort((x, y) => x.dueDay - y.dueDay)
+        .forEach(p => {
+          const event = state.events.find(e => e.id === p.eventId);
+          const a = state.sims.find(s => s.id === p.simA)?.name;
+          const b = state.sims.find(s => s.id === p.simB)?.name;
+          const remaining = p.dueDay - state.day;
+          const who = a && b ? `${a} + ${b}` : (a || 'Household');
+          const li = document.createElement('li');
+          li.textContent = `${who} | ${event?.name || p.eventId} | in ${remaining} day(s)`;
+          $('plannedList').appendChild(li);
+        });
+      if (!$('plannedList').children.length) $('plannedList').innerHTML = '<li>No planned events.</li>';
+    }
+
+    function renderHistory() {
+      $('historyList').innerHTML = '';
+      state.history
+        .slice()
+        .reverse()
+        .forEach(h => {
+          const li = document.createElement('li');
+          li.textContent = historyText(h);
+          $('historyList').appendChild(li);
+        });
+      if (!$('historyList').children.length) $('historyList').innerHTML = '<li>No history yet.</li>';
+    }
+
+    function renderChaosLabel() {
+      const labels = ['Calm', 'Neutral', 'Chaos'];
+      $('chaosLabel').textContent = labels[state.chaosMode] || 'Neutral';
+    }
+
+    function renderAll() {
+      $('dayLabel').textContent = String(state.day);
+      renderSims();
+      renderRelationshipControls();
+      renderRelationshipsList();
+      renderPlanned();
+      renderHistory();
+      renderChaosLabel();
+    }
+
+    $('addSimBtn').onclick = () => {
+      addSim($('simNameInput').value, $('simTagsInput').value);
+      $('simNameInput').value = '';
+      $('simTagsInput').value = '';
+    };
+
+    $('setRelBtn').onclick = () => {
+      const a = $('relSimA').value;
+      const b = $('relSimB').value;
+      if (!a || !b || a === b) return;
+      setRel(a, b, Number($('relValue').value || 0));
+      renderAll();
+    };
+
+    $('generateBtn').onclick = generateEvent;
+    $('advanceBtn').onclick = advanceDay;
+    $('addCustomEventBtn').onclick = addCustomEvent;
+    $('chaosSlider').oninput = (e) => {
+      state.chaosMode = Number(e.target.value);
+      renderChaosLabel();
+    };
+
+    addSim('Ava', 'friendly,ambitious');
+    addSim('Noah', 'mean,lazy');
+    addSim('Mia', 'friendly');
+    addSim('Leo', 'ambitious');
+    renderAll();
+  </script>
+</body>
+</html>
